@@ -24,10 +24,27 @@ h1,h2,h3{letter-spacing:-.035em}
 background:#191d25 center 48%/cover;font-size:clamp(1.7rem,5vw,2.6rem);font-weight:800;line-height:1.05}
 .stButton button,.stFormSubmitButton button{min-height:44px;border-radius:10px}
 [data-testid=stBaseButton-primary]{color:#101410}
+.exercise-card{display:grid;grid-template-columns:minmax(0,1fr) clamp(72px,22vw,126px);
+gap:14px;align-items:center;background:#191d25;border:1px solid #343c48;
+border-left:3px solid #c1fa6b;border-radius:14px;padding:14px 14px 14px 16px}
+.exercise-card .exercise-position{color:#c1fa6b;font-size:.78rem;font-weight:650;letter-spacing:.025em}
+.exercise-card .exercise-name{margin:3px 0 5px;padding:0;color:#f5f5f5;
+font-size:clamp(1.18rem,4vw,1.55rem);line-height:1.12;overflow-wrap:anywhere}
+.exercise-card .exercise-target{margin:0;color:#d3d8e2;font-size:.9rem;overflow-wrap:anywhere}
+.exercise-card .exercise-visual{aspect-ratio:1;border-radius:10px;background-color:#303745;
+background-size:200% 200%;display:grid;place-items:center;color:#c1fa6b;
+font-size:1.65rem;font-weight:700}
+
 </style>""", unsafe_allow_html=True)
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MEALS = ("Breakfast", "Lunch", "Dinner", "Snack")
+EXERCISE_ART = {
+    "Weight and reps": "0% 0%",
+    "Reps": "100% 0%",
+    "Seconds": "100% 0%",
+    "Distance and time": "0% 100%",
+}
 IST = ZoneInfo("Asia/Kolkata")
 today = datetime.now(IST).date()
 today_key = today.isoformat()
@@ -249,6 +266,33 @@ def rest_timer():
         st.caption("Rest complete")
 
 
+@st.cache_data
+def exercise_art():
+    asset = Path(__file__).with_name("assets") / "exercise-equipment.jpg"
+    return base64.b64encode(asset.read_bytes()).decode()
+
+
+def exercise_card(row, index, count):
+    name = row["name"]
+    position = "100% 100%" if name == "Cycling" else EXERCISE_ART.get(row["kind"])
+    if name in EXERCISES and position:
+        visual = (
+            '<div class="exercise-visual" aria-hidden="true" '
+            f'style="background-image:url(data:image/jpeg;base64,{exercise_art()});'
+            f'background-position:{position}"></div>'
+        )
+    else:
+        visual = '<div class="exercise-visual" aria-hidden="true">◆</div>'
+    target = row.get("target") or ""
+    details = f"Target · {target}" if target else row["kind"]
+    st.html(
+        f'<section class="exercise-card" aria-label="Current exercise">'
+        f'<div><div class="exercise-position">Exercise {index + 1} of {count}</div>'
+        f'<h3 class="exercise-name">{escape(name)}</h3>'
+        f'<p class="exercise-target">{escape(details)}</p></div>{visual}</section>'
+    )
+
+
 def live_workout(session, day_key):
     st.subheader(session["title"])
     if session["status"] == "Complete":
@@ -259,10 +303,18 @@ def live_workout(session, day_key):
         return
     pending = [index for index, row in enumerate(session["exercises"]) if row["status"] == "Pending"]
     if pending:
-        index = st.selectbox("Exercise", pending, format_func=lambda i: f"{i + 1}. {session['exercises'][i]['name']}",
-                             key=f"exercise_{day_key}")
-        row = session["exercises"][index]
-        st.caption(f"Exercise {index + 1} of {len(session['exercises'])} · {row['target'] or row['kind']}")
+        exercises = session["exercises"]
+        selection_key = f"exercise_{day_key}"
+        index = st.session_state.get(selection_key)
+        if index not in pending:
+            index = pending[0]
+            st.session_state[selection_key] = index
+        exercise_card(exercises[index], index, len(exercises))
+        if len(pending) > 1:
+            with st.expander("Change exercise"):
+                st.selectbox("Exercise", pending, format_func=lambda i: f"{i + 1}. {exercises[i]['name']}",
+                             key=selection_key)
+        row = exercises[index]
         mode = st.radio("Tracking mode", ["Quick", "Detailed"], horizontal=True, index=1)
         if mode == "Detailed":
             kind = row["kind"]
